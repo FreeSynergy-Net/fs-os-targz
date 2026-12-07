@@ -1,0 +1,137 @@
+mod common;
+
+use std::fs;
+
+use common::put;
+use fs_kernel_catalogs::software::Version;
+
+const V1: Version = Version::new(1, 0, 0);
+
+fn raw_tar(entries: &[(&str, tar::EntryType, &str, &[u8])]) -> Vec<u8> {
+    let mut raw = Vec::new();
+    let enc = flate2::write::GzEncoder::new(&mut raw, flate2::Compression::fast());
+    let mut b = tar::Builder::new(enc);
+    for (name, kind, link, data) in entries {
+        let mut h = tar::Header::new_gnu();
+        h.set_entry_type(*kind);
+        h.set_size(data.len() as u64);
+        h.set_mode(0o755);
+        if !link.is_empty() {
+            h.set_link_name(link).unwrap();
+        }
+        h.set_cksum();
+        b.append_data(&mut h, name, *data).unwrap();
+    }
+    b.into_inner().unwrap().finish().unwrap();
+    raw
+}
+
+#[test]
+fn archive_cannot_escape_its_directory() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("root");
+    let mut raw = Vec::new();
+    {
+        let enc = flate2::write::GzEncoder::new(&mut raw, flate2::Compression::fast());
+        let mut b = tar::Builder::new(enc);
+        let mut h = tar::Header::new_gnu();
+        h.set_size(1);
+        h.set_mode(0o644);
+        // write the name bytes directly, the builder API refuses `..`
+        h.as_old_mut().name[..11].copy_from_slice(b"../escaped\0");
+        h.set_cksum();
+        b.append(&h, &b"x"[..]).unwrap();
+        b.into_inner().unwrap().finish().unwrap();
+    }
+    let e = put(&root, "tasks", V1, &raw).unwrap_err();
+    assert!(e.0.contains("leaves its directory"), "{}", e.0);
+    assert!(!root.join("packages/tasks/escaped").exists());
+    assert!(!root.join("packages/escaped").exists());
+}
+
+#[test]
+fn symlink_and_hard_link_entries_are_refused() {
+    for kind in [tar::EntryType::Symlink, tar::EntryType::Link] {
+        let tmp = tempfile::tempdir().unwrap();
+        let outside = tmp.path().join("outside");
+        fs::create_dir(&outside).unwrap();
+        let bytes = raw_tar(&[
+            ("lnk", kind, outside.to_str().unwrap(), b""),
+            ("lnk/pwned", tar::EntryType::Regular, "", b"x"),
+        ]);
+        let e = put(&tmp.path().join("root"), "tasks", V1, &bytes).unwrap_err();
+        assert!(e.0.contains("link or special entry"), "{}", e.0);
+        assert!(!outside.join("pwned").exists());
+    }
+}
+
+/// An archive whose entries say `size` in a PAX record, with a header field of 0 and no data behind.
+fn pax_sized(size: u64) -> Vec<u8> {
+    let mut raw = Vec::new();
+    let enc = flate2::write::GzEncoder::new(&mut raw, flate2::Compression::fast());
+    let mut b = tar::Builder::new(enc);
+    let text = size.to_string();
+    b.append_pax_extensions([("size", text.as_bytes())])
+        .unwrap();
+    let mut h = tar::Header::new_ustar();
+    h.set_size(0);
+    h.set_mode(0o644);
+    h.set_cksum();
+    b.append_data(&mut h, "big", std::io::empty()).unwrap();
+    b.into_inner().unwrap().finish().unwrap();
+    raw
+}
+
+#[test]
+fn a_pax_record_cannot_hide_the_size_from_the_limit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("root");
+    // 5 GiB claimed only in the PAX record: refused by the limit, before anything is read or written for it
+    let e = put(&root, "tasks", V1, &pax_sized(5 << 30)).unwrap_err();
+    assert!(e.0.contains("larger than allowed"), "{}", e.0);
+    assert!(!root.join("packages/tasks/1.0.0").exists());
+}
+
+#[test]
+fn more_entries_than_allowed_are_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let many = vec![("d", tar::EntryType::Directory, "", &b""[..]); 100_001];
+    let e = put(&tmp.path().join("root"), "tasks", V1, &raw_tar(&many)).unwrap_err();
+    assert!(e.0.contains("larger than allowed"), "{}", e.0);
+}
+
+#[test]
+#[cfg(unix)]
+fn a_setuid_bit_of_the_archive_is_not_taken_over() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("root");
+    let mut raw = Vec::new();
+    let enc = flate2::write::GzEncoder::new(&mut raw, flate2::Compression::fast());
+    let mut b = tar::Builder::new(enc);
+    let mut h = tar::Header::new_gnu();
+    h.set_size(1);
+    h.set_mode(0o4755);
+    h.set_cksum();
+    b.append_data(&mut h, "bin/x", &b"x"[..]).unwrap();
+    b.into_inner().unwrap().finish().unwrap();
+    put(&root, "tasks", V1, &raw).unwrap();
+    let mode = fs::metadata(root.join("current/tasks/bin/x"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o7000, 0);
+}
+
+#[test]
+#[cfg(unix)]
+fn archive_made_with_tar_dot_is_accepted() {
+    let tmp = tempfile::tempdir().unwrap();
+    let bytes = raw_tar(&[
+        ("./", tar::EntryType::Directory, "", b""),
+        ("./bin/x", tar::EntryType::Regular, "", b"x"),
+    ]);
+    let root = tmp.path().join("root");
+    put(&root, "tasks", V1, &bytes).unwrap();
+    assert!(root.join("current/tasks/bin/x").exists());
+}
