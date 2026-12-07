@@ -12,6 +12,8 @@ use fs_os_targz::{Basis, CANCELLED, ManifestStore};
 
 const V1: Version = Version::new(1, 0, 0);
 const V2: Version = Version::new(1, 1, 0);
+const V3: Version = Version::new(1, 2, 0);
+const NOT_REPLACED: &str = "not-what-was-replaced";
 
 fn active(root: &Path) -> String {
     fs::read_to_string(root.join("current/tasks/bin/prog")).unwrap()
@@ -41,7 +43,7 @@ fn the_way_back_puts_the_previous_version_and_its_own_list_back() {
     put(&root, "tasks", V2, &bytes(tmp.path(), "two", "v2")).unwrap();
     assert_eq!(
         restore(&root, "tasks", Some(Version::new(9, 0, 0))),
-        Err("previous-version-gone".into())
+        Err(NOT_REPLACED.into())
     );
     assert_eq!(active(&root), "v2");
     restore(&root, "tasks", Some(V1)).unwrap();
@@ -53,17 +55,58 @@ fn the_way_back_puts_the_previous_version_and_its_own_list_back() {
 }
 
 #[test]
-fn the_way_back_to_nothing_takes_only_the_active_version_away() {
+fn the_way_back_goes_only_to_what_was_replaced_and_only_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("root");
+    for (v, text) in [(V1, "v1"), (V2, "v2"), (V3, "v3")] {
+        put(&root, "tasks", v, &bytes(tmp.path(), text, text)).unwrap();
+    }
+    let (object, _) = targz(&root);
+    let no = send(
+        &object,
+        "package.restore",
+        Some("tasks"),
+        &[("version", "1.0.0")],
+    )
+    .unwrap_err();
+    assert_eq!(
+        (no.kind.as_str(), no.detail.as_str()),
+        ("refused", NOT_REPLACED)
+    );
+    assert_eq!(active(&root), "v3");
+    restore(&root, "tasks", Some(V2)).unwrap();
+    assert_eq!(active(&root), "v2");
+    // used up: no second step back
+    assert_eq!(restore(&root, "tasks", Some(V1)), Err(NOT_REPLACED.into()));
+    assert_eq!(restore(&root, "tasks", None), Err(NOT_REPLACED.into()));
+    // the version that is active already: nothing to do, and fine
+    restore(&root, "tasks", Some(V2)).unwrap();
+    assert_eq!(active(&root), "v2");
+}
+
+#[test]
+fn the_way_back_to_nothing_after_an_update_is_refused() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("root");
     put(&root, "tasks", V1, &bytes(tmp.path(), "one", "v1")).unwrap();
     put(&root, "tasks", V2, &bytes(tmp.path(), "two", "v2")).unwrap();
+    let list = ManifestStore::new(&root).load("tasks").unwrap();
+    assert_eq!(restore(&root, "tasks", None), Err(NOT_REPLACED.into()));
+    assert_eq!(active(&root), "v2");
+    assert!(root.join("packages/tasks/1.0.0").exists());
+    assert_eq!(ManifestStore::new(&root).load("tasks").unwrap(), list);
+}
+
+#[test]
+fn the_way_back_to_nothing_after_a_first_install_takes_it_away() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("root");
+    put(&root, "tasks", V1, &bytes(tmp.path(), "one", "v1")).unwrap();
     restore(&root, "tasks", None).unwrap();
     assert!(fs::symlink_metadata(root.join("current/tasks")).is_err());
-    assert!(!root.join("packages/tasks/1.1.0").exists());
-    assert!(root.join("packages/tasks/1.0.0").exists());
+    assert!(!root.join("packages/tasks/1.0.0").exists());
     assert!(ManifestStore::new(&root).load("tasks").unwrap().is_none());
-    restore(&root, "tasks", None).unwrap();
+    assert_eq!(restore(&root, "tasks", None), Err(NOT_REPLACED.into()));
     assert_eq!(restore(&root, "../x", None), Err("bad-name".into()));
 }
 

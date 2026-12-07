@@ -13,7 +13,7 @@ use sha2::Digest as _;
 
 use crate::RunningCheck;
 use crate::backend::refusal;
-use crate::ledger::Ledger;
+use crate::ledger::{Ledger, Replaced};
 use crate::unpack::{CANCELLED, Unpack};
 
 /// The `tar.gz` object of the tree under `root`.
@@ -124,6 +124,18 @@ impl TarGz {
         self.root.join("current").join(name)
     }
 
+    /// What a switch of the link would replace now; `None`: that cannot be said (the link points elsewhere or cannot be read).
+    fn replaces(&self, name: &str) -> Option<Replaced> {
+        match fs::read_link(self.link(name)) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Some(None),
+            Err(_) => None,
+            Ok(t) => {
+                let version = t.file_name()?.to_str().and_then(Version::parse)?;
+                (t == self.dir(name, version)).then_some(Some(version))
+            }
+        }
+    }
+
     fn point_current(&self, name: &str, target: &Path) -> io::Result<()> {
         let cur = self.root.join("current");
         fs::create_dir_all(&cur)?;
@@ -185,9 +197,10 @@ impl TarGz {
             return Err(told(&e));
         }
         let ledger = Ledger::new(&self.root, name);
-        let before = ledger.current();
+        let before = ledger.snapshot();
+        let replaces = self.replaces(name);
         let switched = ledger
-            .record(&version.to_string(), source, proof.fingerprint())
+            .record(&version.to_string(), source, proof.fingerprint(), replaces)
             .and_then(|()| {
                 archive
                     .stopped()
@@ -195,7 +208,7 @@ impl TarGz {
                     .map_err(|e| told(&e))
             });
         if switched.is_err() {
-            ledger.put_back(before.as_ref());
+            ledger.put_back(&before);
             if new {
                 let _ = fs::remove_dir_all(&dest);
             }
@@ -204,6 +217,9 @@ impl TarGz {
     }
 
     /// Puts back `previous`; `None`: there was no version before, the one just installed is taken away.
+    ///
+    /// The sender is not believed: `previous` must be what the last switch replaced (the version that is active already is
+    /// fine too, nothing moves then). A way back uses that fact up.
     pub(crate) fn restore(
         &self,
         name: &PackageName,
@@ -211,12 +227,19 @@ impl TarGz {
     ) -> Result<(), Refusal> {
         let name = name.as_str();
         let ledger = Ledger::new(&self.root, name);
+        let active = previous.is_some() && self.replaces(name) == Some(previous);
+        if !active && ledger.replaced() != Some(previous) {
+            return Err(refusal("refused", 403, "not-what-was-replaced"));
+        }
         if let Some(v) = previous {
             let dir = self.dir(name, v);
             if !dir.is_dir() {
                 return Err(refusal("not-found", 404, "previous-version-gone"));
             }
-            self.point_current(name, &dir).map_err(|e| told(&e))?;
+            if !active {
+                self.point_current(name, &dir).map_err(|e| told(&e))?;
+                ledger.use_up()?;
+            }
             return ledger.go_back(&v.to_string());
         }
         self.take_away(name)?;

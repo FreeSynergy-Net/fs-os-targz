@@ -11,9 +11,9 @@ publish = false
 
 [dependencies]
 # The contract crates, pinned to main of fs-kernel-interfaces (all at the same rev: one copy of each in the graph).
-fs-interfaces = { git = "https://github.com/FreeSynergy-Net/fs-kernel-interfaces", rev = "9750fbeeff1a5dda447a1145725880f6e3cee6d4" }
-fs-kernel-catalogs = { git = "https://github.com/FreeSynergy-Net/fs-kernel-interfaces", rev = "9750fbeeff1a5dda447a1145725880f6e3cee6d4" }
-fs-kernel-signing = { git = "https://github.com/FreeSynergy-Net/fs-kernel-interfaces", rev = "9750fbeeff1a5dda447a1145725880f6e3cee6d4" }
+fs-interfaces = { git = "https://github.com/FreeSynergy-Net/fs-kernel-interfaces", rev = "41262763d7130b23508005bb58abc10bef26b5c1" }
+fs-kernel-catalogs = { git = "https://github.com/FreeSynergy-Net/fs-kernel-interfaces", rev = "41262763d7130b23508005bb58abc10bef26b5c1" }
+fs-kernel-signing = { git = "https://github.com/FreeSynergy-Net/fs-kernel-interfaces", rev = "41262763d7130b23508005bb58abc10bef26b5c1" }
 flate2 = "1"
 tar = "0.4"
 sha2 = "0.10"
@@ -22,6 +22,6 @@ toml = { version = "0.9", default-features = false, features = ["parse", "displa
 
 [dev-dependencies]
 tempfile = "3"
-fs-interfaces = { git = "https://github.com/FreeSynergy-Net/fs-kernel-interfaces", rev = "9750fbeeff1a5dda447a1145725880f6e3cee6d4", features = ["fake"] }
+fs-interfaces = { git = "https://github.com/FreeSynergy-Net/fs-kernel-interfaces", rev = "41262763d7130b23508005bb58abc10bef26b5c1", features = ["fake"] }
 # for the stamp of a test command (same pin as fs-interfaces)
 fs-types = { version = "0.1", registry = "freesynergy" }

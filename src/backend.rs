@@ -8,6 +8,7 @@ use fs_interfaces::object::{Command, Host, Keyed, OsBackend, Reply, Stamped};
 use fs_kernel_catalogs::software::{PackageName, Version};
 use fs_kernel_signing::Digest;
 
+use crate::ledger::Ledger;
 use crate::{ManifestStore, RemoveError, TarGz, remove};
 
 pub(crate) fn refusal(kind: &str, status: u16, detail: &str) -> Refusal {
@@ -139,6 +140,7 @@ impl Function for Uninstall {
                 .forget(name)
                 .map_err(|e| refusal("failed", 500, &format!("list-not-forgotten: {e:?}")))?;
         }
+        Ledger::new(on.root(), name).use_up()?;
         Ok(done(name, "uninstalled"))
     }
 }

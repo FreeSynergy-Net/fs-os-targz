@@ -71,6 +71,8 @@ fn a_withdrawal_at_any_look_leaves_the_system_as_it_was() {
         .place(&name, Version::new(1, 0, 0), (&proof, &raw), "s", &|| false)
         .unwrap();
     let list = ManifestStore::new(tmp.path()).load("tasks").unwrap();
+    let fact = || fs::read_to_string(tmp.path().join("replaced/tasks")).unwrap();
+    assert_eq!(fact(), "nothing");
     let (proof, raw) = bytes(&["a", "b", "c"]);
     let mut stops = 0;
     loop {
@@ -88,6 +90,7 @@ fn a_withdrawal_at_any_look_leaves_the_system_as_it_was() {
         assert_eq!(versions.count(), 1, "look {stops}");
         let now = ManifestStore::new(tmp.path()).load("tasks").unwrap();
         assert_eq!(now, list, "look {stops}");
+        assert_eq!(fact(), "nothing", "look {stops}");
         stops += 1;
     }
     // start, the first pass (ends at the first entry), three entries, before the rename, before the switch
