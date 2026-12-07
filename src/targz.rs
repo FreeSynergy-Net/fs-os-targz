@@ -8,11 +8,10 @@ use std::sync::Arc;
 
 use fs_interfaces::module::Refusal;
 use fs_kernel_catalogs::software::{PackageName, Version};
-use fs_kernel_signing::{Digest, Stage, Staged, Verified};
-use sha2::Digest as _;
+use fs_kernel_signing::Stage;
+use fs_lib_package_command::{State, refusal};
 
 use crate::RunningCheck;
-use crate::backend::refusal;
 use crate::ledger::{Ledger, Replaced};
 use crate::unpack::{CANCELLED, Unpack};
 
@@ -25,9 +24,9 @@ use crate::unpack::{CANCELLED, Unpack};
 ///
 /// The caller holds the package lock: two writes for one package at the same time are not guarded here.
 pub struct TarGz {
-    root: PathBuf,
-    running: Box<dyn RunningCheck>,
-    stage: Arc<dyn Stage>,
+    pub(crate) root: PathBuf,
+    pub(crate) running: Box<dyn RunningCheck>,
+    pub(crate) stage: Arc<dyn Stage>,
 }
 
 impl std::fmt::Debug for TarGz {
@@ -39,31 +38,11 @@ impl std::fmt::Debug for TarGz {
 }
 
 /// A cancel is told apart from a failure.
-fn told(e: &io::Error) -> Refusal {
+pub(crate) fn told(e: &io::Error) -> Refusal {
     if e.kind() == io::ErrorKind::Interrupted {
         refusal("cancelled", 409, CANCELLED)
     } else {
         refusal("failed", 500, &e.to_string())
-    }
-}
-
-/// The bytes that will be unpacked are the bytes the proof is about.
-fn proven(proof: &Verified, bytes: &[u8]) -> Result<(), Refusal> {
-    use std::fmt::Write;
-    let hex = sha2::Sha256::digest(bytes)
-        .iter()
-        .fold(String::new(), |mut s, b| {
-            let _ = write!(s, "{b:02x}");
-            s
-        });
-    if Digest::parse(&hex).is_ok_and(|d| &d == proof.digest()) {
-        Ok(())
-    } else {
-        Err(refusal(
-            "refused",
-            403,
-            "the bytes are not the ones that were verified",
-        ))
     }
 }
 
@@ -104,19 +83,7 @@ impl TarGz {
         }
     }
 
-    pub(crate) fn root(&self) -> &Path {
-        &self.root
-    }
-
-    pub(crate) fn running(&self) -> &dyn RunningCheck {
-        self.running.as_ref()
-    }
-
-    pub(crate) fn stage(&self) -> &dyn Stage {
-        self.stage.as_ref()
-    }
-
-    fn dir(&self, name: &str, v: Version) -> PathBuf {
+    pub(crate) fn dir(&self, name: &str, v: Version) -> PathBuf {
         self.root.join("packages").join(name).join(v.to_string())
     }
 
@@ -136,7 +103,16 @@ impl TarGz {
         }
     }
 
-    fn point_current(&self, name: &str, target: &Path) -> io::Result<()> {
+    /// What the `current` link says is there.
+    pub(crate) fn active(&self, name: &str) -> Result<State, Refusal> {
+        match fs::read_link(self.link(name)) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(State::Absent),
+            Err(e) => Err(told(&e)),
+            Ok(_) => Ok(State::Present(self.replaces(name).flatten())),
+        }
+    }
+
+    pub(crate) fn point_current(&self, name: &str, target: &Path) -> io::Result<()> {
         let cur = self.root.join("current");
         fs::create_dir_all(&cur)?;
         let tmp = cur.join(format!(".{name}.new.{}", std::process::id()));
@@ -145,37 +121,20 @@ impl TarGz {
         fs::rename(&tmp, self.link(name))
     }
 
-    /// Installs the staged file as `name` `version`. A withdrawal is the cancel.
-    pub(crate) fn install(
-        &self,
-        name: &PackageName,
-        version: Version,
-        staged: &Staged,
-        source: &str,
-    ) -> Result<(), Refusal> {
-        self.place(
-            name,
-            version,
-            (staged.verified(), staged.bytes()),
-            source,
-            &|| staged.withdrawn(),
-        )
-    }
-
-    /// The bytes are measured here and unpacked from this buffer, no file is read again. `stop` is asked between the entries,
+    /// Installs `bytes` as `name` `version`: unpacked from this buffer, which the caller has measured. `stop` is asked between the entries,
     /// before the unpacked folder takes its name and before the `current` link moves: a stop leaves the active version, its
     /// list and the folders as they were.
-    fn place(
+    pub(crate) fn unpack_and_switch(
         &self,
         name: &PackageName,
         version: Version,
-        (proof, bytes): (&Verified, &[u8]),
+        signer: &str,
+        bytes: &[u8],
         source: &str,
         stop: &dyn Fn() -> bool,
     ) -> Result<(), Refusal> {
         let archive = Unpack { bytes, stop };
         archive.stopped().map_err(|e| told(&e))?;
-        proven(proof, bytes)?;
         let name = name.as_str();
         let dest = self.dir(name, version);
         let new = !dest.is_dir();
@@ -200,7 +159,7 @@ impl TarGz {
         let before = ledger.snapshot();
         let replaces = self.replaces(name);
         let switched = ledger
-            .record(&version.to_string(), source, proof.fingerprint(), replaces)
+            .record(&version.to_string(), source, signer, replaces)
             .and_then(|()| {
                 archive
                     .stopped()
@@ -216,38 +175,8 @@ impl TarGz {
         switched
     }
 
-    /// Puts back `previous`; `None`: there was no version before, the one just installed is taken away.
-    ///
-    /// The sender is not believed: `previous` must be what the last switch replaced (the version that is active already is
-    /// fine too, nothing moves then). A way back uses that fact up.
-    pub(crate) fn restore(
-        &self,
-        name: &PackageName,
-        previous: Option<Version>,
-    ) -> Result<(), Refusal> {
-        let name = name.as_str();
-        let ledger = Ledger::new(&self.root, name);
-        let active = previous.is_some() && self.replaces(name) == Some(previous);
-        if !active && ledger.replaced() != Some(previous) {
-            return Err(refusal("refused", 403, "not-what-was-replaced"));
-        }
-        if let Some(v) = previous {
-            let dir = self.dir(name, v);
-            if !dir.is_dir() {
-                return Err(refusal("not-found", 404, "previous-version-gone"));
-            }
-            if !active {
-                self.point_current(name, &dir).map_err(|e| told(&e))?;
-                ledger.use_up()?;
-            }
-            return ledger.go_back(&v.to_string());
-        }
-        self.take_away(name)?;
-        ledger.forget()
-    }
-
     /// Removes the `current` link and the version folder it points at; other versions stay.
-    fn take_away(&self, name: &str) -> Result<(), Refusal> {
+    pub(crate) fn take_away(&self, name: &str) -> Result<(), Refusal> {
         let link = self.link(name);
         let target = match fs::read_link(&link) {
             Ok(t) => t,

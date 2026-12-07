@@ -8,12 +8,12 @@ mod common;
 use common::{bytes, digest, proof, put, restore, send, targz};
 use fs_kernel_catalogs::software::Version;
 use fs_kernel_signing::Staged;
-use fs_os_targz::{Basis, CANCELLED, ManifestStore};
+use fs_os_targz::{Basis, ManifestStore};
 
 const V1: Version = Version::new(1, 0, 0);
 const V2: Version = Version::new(1, 1, 0);
 const V3: Version = Version::new(1, 2, 0);
-const NOT_REPLACED: &str = "not-what-was-replaced";
+const NOT_REPLACED: &str = "not-restored";
 
 fn active(root: &Path) -> String {
     fs::read_to_string(root.join("current/tasks/bin/prog")).unwrap()
@@ -38,7 +38,7 @@ fn the_way_back_puts_the_previous_version_and_its_own_list_back() {
     let first = ManifestStore::new(&root).load("tasks").unwrap().unwrap();
     assert_eq!(
         (first.basis, first.signer.as_str()),
-        (Basis::Installed, "K")
+        (Basis::Installed, "TEST")
     );
     put(&root, "tasks", V2, &bytes(tmp.path(), "two", "v2")).unwrap();
     assert_eq!(
@@ -85,6 +85,17 @@ fn the_way_back_goes_only_to_what_was_replaced_and_only_once() {
 }
 
 #[test]
+fn asking_for_the_active_version_uses_the_way_back_up() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("root");
+    put(&root, "tasks", V1, &bytes(tmp.path(), "one", "v1")).unwrap();
+    put(&root, "tasks", V2, &bytes(tmp.path(), "two", "v2")).unwrap();
+    restore(&root, "tasks", Some(V2)).unwrap();
+    assert_eq!(restore(&root, "tasks", Some(V1)), Err(NOT_REPLACED.into()));
+    assert_eq!(active(&root), "v2");
+}
+
+#[test]
 fn the_way_back_to_nothing_after_an_update_is_refused() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("root");
@@ -106,7 +117,8 @@ fn the_way_back_to_nothing_after_a_first_install_takes_it_away() {
     assert!(fs::symlink_metadata(root.join("current/tasks")).is_err());
     assert!(!root.join("packages/tasks/1.0.0").exists());
     assert!(ManifestStore::new(&root).load("tasks").unwrap().is_none());
-    assert_eq!(restore(&root, "tasks", None), Err(NOT_REPLACED.into()));
+    // asked again: nothing is there and none is asked, so it is as asked
+    assert_eq!(restore(&root, "tasks", None), Ok(()));
     assert_eq!(restore(&root, "../x", None), Err("bad-name".into()));
 }
 
@@ -169,6 +181,11 @@ fn a_command_that_is_not_complete_installs_nothing() {
         (Some("tasks"), vec![v], "no-digest"),
         (Some("tasks"), vec![v, ("digest", "ab")], "bad-digest"),
         (Some("tasks"), vec![v, d, d], "argument-twice"),
+        (
+            Some("tasks"),
+            vec![v, d, ("sorce", "s")],
+            "unknown-argument",
+        ),
     ] {
         let r = send(&object, "package.install", record, &args);
         assert_eq!(r.unwrap_err().detail, why);
@@ -187,7 +204,7 @@ fn a_withdrawn_file_installs_nothing_and_leaves_the_link_where_it_was() {
     let key = digest(&next);
     let args = [("version", "1.1.0"), ("digest", key.as_str())];
     let r = send(&object, "package.update", Some("tasks"), &args);
-    assert_eq!(r.unwrap_err().detail, CANCELLED);
+    assert_eq!(r.unwrap_err().detail, "cancelled");
     assert_eq!(active(&root), "v1");
     assert_eq!(
         fs::read_dir(root.join("packages/tasks")).unwrap().count(),

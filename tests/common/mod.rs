@@ -1,66 +1,24 @@
 #![allow(dead_code)]
-use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
 use fs_interfaces::module::{Actor, Applied, Caller, Context as Who, Refusal};
-use fs_interfaces::object::{Command, Keyed, OsBackend};
+use fs_interfaces::object::{Command, OsBackend};
 use fs_interfaces::owner::fake::sample;
 use fs_kernel_catalogs::software::Version;
-use fs_kernel_signing::{Digest, Stage, Staged, Verified, Verifier, VerifyError, VerifyRequest};
+use fs_kernel_signing::{Digest, Stage, Verified};
+use fs_lib_package_command::fake::Shelf;
 use fs_os_targz::{RunningCheck, TarGz};
 use fs_types::Utc;
-use sha2::Digest as _;
-
-/// Test equipment: makes a proof for the hash of the bytes it is given.
-struct Fake;
-impl Keyed for Fake {
-    fn key(&self) -> &'static str {
-        "test"
-    }
-}
-impl Verifier for Fake {
-    fn verify(&self, request: &VerifyRequest<'_>) -> Result<Verified, VerifyError> {
-        Verified::by(self, request.digest.clone(), "K".into()).ok_or(VerifyError::Missing)
-    }
-}
 
 pub fn digest(bytes: &[u8]) -> Digest {
-    let mut hex = String::new();
-    for b in sha2::Sha256::digest(bytes) {
-        write!(hex, "{b:02x}").unwrap();
-    }
-    Digest::parse(&hex).unwrap()
+    Shelf::digest(bytes)
 }
 
 pub fn proof(bytes: &[u8]) -> Verified {
-    Fake.verify(&VerifyRequest::new(Path::new("x"), &digest(bytes)))
-        .unwrap()
-}
-
-/// A stage of the test: what is put in is handed out under the given hash.
-#[derive(Default)]
-pub struct Shelf(Mutex<BTreeMap<Digest, Arc<Staged>>>);
-
-impl Shelf {
-    pub fn put(&self, bytes: &[u8]) -> Arc<Staged> {
-        self.put_as(digest(bytes), Staged::new(proof(bytes), bytes.to_vec()))
-    }
-
-    pub fn put_as(&self, key: Digest, staged: Staged) -> Arc<Staged> {
-        let staged = Arc::new(staged);
-        self.0.lock().unwrap().insert(key, Arc::clone(&staged));
-        staged
-    }
-}
-
-impl Stage for Shelf {
-    fn staged(&self, digest: &Digest) -> Option<Arc<Staged>> {
-        self.0.lock().unwrap().get(digest).cloned()
-    }
+    Shelf::default().put(bytes).verified().clone()
 }
 
 pub fn targz(root: &Path) -> (TarGz, Arc<Shelf>) {

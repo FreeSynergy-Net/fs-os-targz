@@ -1,30 +1,15 @@
 //! Pattern: none (one test). A withdrawal at EVERY look leaves the system as it was (inside the crate: the looks can be counted only here).
 
 use std::cell::Cell;
-use std::fmt::Write as _;
 use std::fs;
-use std::path::Path;
 use std::sync::Arc;
 
-use fs_interfaces::object::Keyed;
 use fs_kernel_catalogs::software::{PackageName, Version};
-use fs_kernel_signing::{Digest, Stage, Staged, Verified, Verifier, VerifyError, VerifyRequest};
-use sha2::Digest as _;
+use fs_kernel_signing::{Digest, Stage, Staged};
 
 use super::TarGz;
 use crate::{CANCELLED, ManifestStore, RunningCheck};
 
-struct Fake;
-impl Keyed for Fake {
-    fn key(&self) -> &'static str {
-        "test"
-    }
-}
-impl Verifier for Fake {
-    fn verify(&self, r: &VerifyRequest<'_>) -> Result<Verified, VerifyError> {
-        Verified::by(self, r.digest.clone(), "K".into()).ok_or(VerifyError::Missing)
-    }
-}
 struct Empty;
 impl Stage for Empty {
     fn staged(&self, _: &Digest) -> Option<Arc<Staged>> {
@@ -38,7 +23,7 @@ impl RunningCheck for Idle {
     }
 }
 
-fn bytes(files: &[&str]) -> (Verified, Vec<u8>) {
+fn bytes(files: &[&str]) -> Vec<u8> {
     let mut raw = Vec::new();
     let enc = flate2::write::GzEncoder::new(&mut raw, flate2::Compression::fast());
     let mut b = tar::Builder::new(enc);
@@ -50,15 +35,7 @@ fn bytes(files: &[&str]) -> (Verified, Vec<u8>) {
         b.append_data(&mut h, file, file.as_bytes()).unwrap();
     }
     b.into_inner().unwrap().finish().unwrap();
-    let mut hex = String::new();
-    for x in sha2::Sha256::digest(&raw) {
-        write!(hex, "{x:02x}").unwrap();
-    }
-    let digest = Digest::parse(&hex).unwrap();
-    let proof = Fake
-        .verify(&VerifyRequest::new(Path::new("x"), &digest))
-        .unwrap();
-    (proof, raw)
+    raw
 }
 
 #[test]
@@ -66,14 +43,14 @@ fn a_withdrawal_at_any_look_leaves_the_system_as_it_was() {
     let tmp = tempfile::tempdir().unwrap();
     let object = TarGz::new(tmp.path(), Box::new(Idle), Arc::new(Empty));
     let name = PackageName::new("tasks").unwrap();
-    let (proof, raw) = bytes(&["a"]);
+    let raw = bytes(&["a"]);
     object
-        .place(&name, Version::new(1, 0, 0), (&proof, &raw), "s", &|| false)
+        .unpack_and_switch(&name, Version::new(1, 0, 0), "K", &raw, "s", &|| false)
         .unwrap();
     let list = ManifestStore::new(tmp.path()).load("tasks").unwrap();
     let fact = || fs::read_to_string(tmp.path().join("replaced/tasks")).unwrap();
     assert_eq!(fact(), "nothing");
-    let (proof, raw) = bytes(&["a", "b", "c"]);
+    let raw = bytes(&["a", "b", "c"]);
     let mut stops = 0;
     loop {
         let looks = Cell::new(0);
@@ -81,7 +58,7 @@ fn a_withdrawal_at_any_look_leaves_the_system_as_it_was() {
             looks.set(looks.get() + 1);
             looks.get() > stops
         };
-        let done = object.place(&name, Version::new(2, 0, 0), (&proof, &raw), "s", &stop);
+        let done = object.unpack_and_switch(&name, Version::new(2, 0, 0), "K", &raw, "s", &stop);
         let Err(refused) = done else { break };
         assert_eq!(refused.detail, CANCELLED, "look {stops}");
         let link = fs::read_link(tmp.path().join("current/tasks")).unwrap();

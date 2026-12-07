@@ -5,8 +5,10 @@ The OS object of the format `tar.gz`, key `tar-gz`, behind the trait `OsBackend`
 Built with `TarGz::new(root, running, stage)`. By command it serves:
 
 - `package.install`, `package.update`: record = package name, arguments `version`, `digest` (SHA-256 of the checked file) and optionally `source`. The bytes and their proof (`Verified`) are taken from the `Stage`, never from the command; they are measured, unpacked into `packages/<name>/<version>/`, listed, and `current/<name>` is switched. Links, special entries, paths that leave the folder and archives over the limits are refused. Withdrawing the staged file cancels and leaves everything as it was.
-- `package.restore`: record = name, argument `version` = the version that was active before; without it the version just installed is taken away. The object decides by its own record (`replaced/<name>`, written when the `current` link is switched): `version` must be what that switch replaced (or the version already active), and without `version` there must have been nothing before. Anything else is refused. One way back per switch; installing the active version again leaves no way to an older one.
+- `package.restore`: record = name, argument `version` = the version that was active before; without it the version just installed is taken away. A system that already is as asked (that version, or nothing and none asked) stays as it is. Everything else the object decides by its own record (`replaced/<name>`, written when the `current` link is switched): `version` must be what that switch replaced, and without `version` there must have been nothing before; else `not-restored`. Either way the record is used up.
 - `package.uninstall`: record = name.
+
+What the commands mean (known arguments only, the proof of the bytes, the way back) is `fs-lib-package-command`; here is the format.
 
 The list of installed files: `verify`, `owner`, `ManifestStore`, `record_install`. Permission bits of the archive are not taken: a file is `755` when it can be run, `644` otherwise.
 

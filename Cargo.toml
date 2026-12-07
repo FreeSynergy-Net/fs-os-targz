@@ -10,18 +10,21 @@ rust-version = "1.89"
 publish = false
 
 [dependencies]
-# The contract crates, pinned to main of fs-kernel-interfaces (all at the same rev: one copy of each in the graph).
-fs-interfaces = { git = "https://github.com/FreeSynergy-Net/fs-kernel-interfaces", rev = "41262763d7130b23508005bb58abc10bef26b5c1" }
-fs-kernel-catalogs = { git = "https://github.com/FreeSynergy-Net/fs-kernel-interfaces", rev = "41262763d7130b23508005bb58abc10bef26b5c1" }
-fs-kernel-signing = { git = "https://github.com/FreeSynergy-Net/fs-kernel-interfaces", rev = "41262763d7130b23508005bb58abc10bef26b5c1" }
+# The contract crates, all at the rev fs-lib-package-command pins: one copy of each in the graph.
+fs-interfaces = { git = "https://github.com/FreeSynergy-Net/fs-kernel-interfaces", rev = "ec5fa061b66f49d3baad1cd87d71f6f35f2ebbc8" }
+fs-kernel-catalogs = { git = "https://github.com/FreeSynergy-Net/fs-kernel-interfaces", rev = "ec5fa061b66f49d3baad1cd87d71f6f35f2ebbc8" }
+fs-kernel-signing = { git = "https://github.com/FreeSynergy-Net/fs-kernel-interfaces", rev = "ec5fa061b66f49d3baad1cd87d71f6f35f2ebbc8" }
 flate2 = "1"
 tar = "0.4"
 sha2 = "0.10"
+# the package command (door, proof, way back), the same for every format
+fs-lib-package-command = { git = "https://github.com/FreeSynergy-Net/fs-lib-package-command", rev = "8f112585f338e83991b76377f3c75e21f34da81a" }
 serde = { version = "1", features = ["derive"] }
 toml = { version = "0.9", default-features = false, features = ["parse", "display", "serde", "std"] }
 
 [dev-dependencies]
 tempfile = "3"
-fs-interfaces = { git = "https://github.com/FreeSynergy-Net/fs-kernel-interfaces", rev = "41262763d7130b23508005bb58abc10bef26b5c1", features = ["fake"] }
+fs-lib-package-command = { git = "https://github.com/FreeSynergy-Net/fs-lib-package-command", rev = "8f112585f338e83991b76377f3c75e21f34da81a", features = ["fake"] }
+fs-interfaces = { git = "https://github.com/FreeSynergy-Net/fs-kernel-interfaces", rev = "ec5fa061b66f49d3baad1cd87d71f6f35f2ebbc8", features = ["fake"] }
 # for the stamp of a test command (same pin as fs-interfaces)
 fs-types = { version = "0.1", registry = "freesynergy" }

@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use fs_interfaces::module::Refusal;
 use fs_kernel_catalogs::software::Version;
+use fs_lib_package_command::refusal;
 
-use crate::backend::refusal;
 use crate::manifest::{Manifest, ManifestStore, StoreError};
 
 /// What a switch of the `current` link replaced: a version, or (`None`) nothing.
@@ -69,8 +69,13 @@ impl<'a> Ledger<'a> {
             .map(Some)
     }
 
-    /// Keeps the fact (written beside and renamed); `None` drops it.
-    fn keep(&self, replaced: Option<Replaced>) -> io::Result<()> {
+    /// Keeps the fact; `None` drops it.
+    pub(crate) fn keep(&self, replaced: Option<Replaced>) -> Result<(), Refusal> {
+        self.write_fact(replaced).map_err(|e| unkept(&e))
+    }
+
+    /// Written beside and renamed.
+    fn write_fact(&self, replaced: Option<Replaced>) -> io::Result<()> {
         let fact = self.fact();
         let Some(replaced) = replaced else {
             return match fs::remove_file(fact) {
@@ -84,11 +89,6 @@ impl<'a> Ledger<'a> {
         let text = replaced.map_or_else(|| NOTHING.to_owned(), |v| v.to_string());
         fs::write(&tmp, text)?;
         fs::rename(tmp, fact)
-    }
-
-    /// The way back was taken (or there is nothing left to go back from): no second one follows.
-    pub(crate) fn use_up(&self) -> Result<(), Refusal> {
-        self.keep(None).map_err(|e| unkept(&e))
     }
 
     pub(crate) fn snapshot(&self) -> Snapshot {
@@ -107,7 +107,7 @@ impl<'a> Ledger<'a> {
         signer: &str,
         replaces: Option<Replaced>,
     ) -> Result<(), Refusal> {
-        self.keep(replaces).map_err(|e| unkept(&e))?;
+        self.keep(replaces)?;
         if let Some(old) = self.current().filter(|m| m.version != version) {
             self.before.save(&old).map_err(|e| told(&e))?;
         }
@@ -141,10 +141,9 @@ impl<'a> Ledger<'a> {
         }
     }
 
-    /// No version is left.
-    pub(crate) fn forget(&self) -> Result<(), Refusal> {
+    /// No version is left, so no list is.
+    pub(crate) fn forget_lists(&self) -> Result<(), Refusal> {
         self.now.forget(self.name).map_err(|e| told(&e))?;
-        self.before.forget(self.name).map_err(|e| told(&e))?;
-        self.use_up()
+        self.before.forget(self.name).map_err(|e| told(&e))
     }
 }

@@ -6,9 +6,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use common::{Idle, Shelf, bytes, put, send, targz};
+use common::{Idle, bytes, put, send, targz};
 use fs_interfaces::object::{Host, Keyed, OsBackend};
 use fs_kernel_catalogs::software::Version;
+use fs_lib_package_command::fake::Shelf;
 use fs_os_targz::{ManifestStore, RemoveError, RunningCheck, TarGz, remove};
 
 struct Busy;
