@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use fs_interfaces::module::Refusal;
 use fs_kernel_catalogs::software::{PackageName, Version};
 use fs_kernel_signing::Stage;
-use fs_lib_package_command::{Order, Packages, State, refusal};
+use fs_lib_package_command::{Order, Packages, State, Transactions, refusal};
 
 use crate::ledger::Ledger;
 use crate::targz::told;
@@ -43,6 +43,10 @@ impl Packages for TarGz {
             order.source(),
             &|| staged.withdrawn(),
         )
+    }
+
+    fn transactions(&self) -> Option<&Transactions> {
+        self.transactions.as_ref()
     }
 
     fn go_back(&self, name: &PackageName, to: &State) -> Result<(), Refusal> {

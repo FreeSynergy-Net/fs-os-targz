@@ -2,6 +2,18 @@
 
 Version = tag (number scheme 0.N.x: appending = x, a break = N). No tag is set by the work branch.
 
+## Unreleased
+
+### English
+
+- Several packages in one run (card TX-6): `collecting(bounds)`, argument `transaction`, command `package.commit`; the connection is the one of the sender (`Context::link`). Library 6424330f, contract fs-kernel-interfaces 90f14a5 (v0.5.4).
+- Written with the help of Claude (Anthropic).
+
+### Deutsch
+
+- Mehrere Pakete in einem Lauf (Karte TX-6): `collecting(bounds)`, Argument `transaction`, Befehl `package.commit`; die Verbindung ist die des Absenders (`Context::link`). Bibliothek 6424330f, Vertrag fs-kernel-interfaces 90f14a5 (v0.5.4).
+- Mit Hilfe von Claude (Anthropic) geschrieben.
+
 ## 0.1.0
 
 ### English

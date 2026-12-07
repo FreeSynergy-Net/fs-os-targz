@@ -9,7 +9,7 @@ use std::sync::Arc;
 use fs_interfaces::module::Refusal;
 use fs_kernel_catalogs::software::{PackageName, Version};
 use fs_kernel_signing::Stage;
-use fs_lib_package_command::{State, refusal};
+use fs_lib_package_command::{Bounds, State, Transactions, refusal};
 
 use crate::RunningCheck;
 use crate::ledger::{Ledger, Replaced};
@@ -27,6 +27,7 @@ pub struct TarGz {
     pub(crate) root: PathBuf,
     pub(crate) running: Box<dyn RunningCheck>,
     pub(crate) stage: Arc<dyn Stage>,
+    pub(crate) transactions: Option<Transactions>,
 }
 
 impl std::fmt::Debug for TarGz {
@@ -80,7 +81,15 @@ impl TarGz {
             root,
             running,
             stage,
+            transactions: None,
         }
+    }
+
+    /// The same object taking transactions within `bounds` (the numbers of its profile). Without this it takes none.
+    #[must_use]
+    pub fn collecting(mut self, bounds: Bounds) -> Self {
+        self.transactions = Some(Transactions::new(bounds));
+        self
     }
 
     pub(crate) fn dir(&self, name: &str, v: Version) -> PathBuf {

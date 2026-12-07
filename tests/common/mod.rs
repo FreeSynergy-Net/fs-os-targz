@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
-use fs_interfaces::module::{Actor, Applied, Caller, Context as Who, Refusal};
+use fs_interfaces::module::{Actor, Applied, Caller, Connection, Context as Who, Refusal};
 use fs_interfaces::object::{Command, OsBackend};
 use fs_interfaces::owner::fake::sample;
 use fs_kernel_catalogs::software::Version;
@@ -35,6 +35,18 @@ pub fn send(
     record: Option<&str>,
     args: &[(&str, &str)],
 ) -> Result<Applied, Refusal> {
+    send_over(None, object, key, record, args)
+}
+
+/// [`send`] over the living connection `from`.
+#[allow(clippy::result_large_err)] // the refusal of the contract
+pub fn send_over(
+    from: Option<&Connection>,
+    object: &TarGz,
+    key: &str,
+    record: Option<&str>,
+    args: &[(&str, &str)],
+) -> Result<Applied, Refusal> {
     let mut command = Command::new("Package", "Update", key);
     if let Some(r) = record {
         command = command.on(r);
@@ -42,7 +54,7 @@ pub fn send(
     for (path, text) in args {
         command = command.arg(path, text);
     }
-    let who = Who::from_connection(
+    let mut who = Who::from_connection(
         Caller::Connection {
             system_id: "1000".into(),
             system_name: None,
@@ -50,6 +62,9 @@ pub fn send(
         Actor::Person,
         sample(),
     );
+    if let Some(connection) = from {
+        who = who.over(connection);
+    }
     let sent = command.stamped_by_connection(who, Utc::from_millis(0));
     match object
         .run(&sent)

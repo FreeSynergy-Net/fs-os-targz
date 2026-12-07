@@ -1,6 +1,7 @@
 //! Pattern: Adapter - the `tar.gz` object behind `OsBackend`.
 //!
-//! The commands are those of `fs-lib-package-command`. Who may send one was asked before.
+//! The commands are those of `fs-lib-package-command`. Who may send one was asked before. A transaction belongs to the
+//! connection the sender's context names (`Context::link` of the contract); a sender tied to no connection gets none.
 
 use fs_interfaces::module::Applied;
 use fs_interfaces::object::{Host, Keyed, OsBackend, Reply, Stamped};
