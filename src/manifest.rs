@@ -84,6 +84,13 @@ impl ManifestStore {
         }
     }
 
+    /// The lists that were replaced, one per package, kept for the way back (`<root>/manifests/previous/`).
+    pub(crate) fn previous(root: &Path) -> Self {
+        Self {
+            dir: root.join("manifests").join("previous"),
+        }
+    }
+
     fn file(&self, name: &str) -> Result<PathBuf, StoreError> {
         if plain(name) {
             Ok(self.dir.join(format!("{name}.toml")))

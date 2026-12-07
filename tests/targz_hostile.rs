@@ -44,7 +44,7 @@ fn archive_cannot_escape_its_directory() {
         b.into_inner().unwrap().finish().unwrap();
     }
     let e = put(&root, "tasks", V1, &raw).unwrap_err();
-    assert!(e.0.contains("leaves its directory"), "{}", e.0);
+    assert!(e.contains("leaves its directory"), "{e}");
     assert!(!root.join("packages/tasks/escaped").exists());
     assert!(!root.join("packages/escaped").exists());
 }
@@ -60,7 +60,7 @@ fn symlink_and_hard_link_entries_are_refused() {
             ("lnk/pwned", tar::EntryType::Regular, "", b"x"),
         ]);
         let e = put(&tmp.path().join("root"), "tasks", V1, &bytes).unwrap_err();
-        assert!(e.0.contains("link or special entry"), "{}", e.0);
+        assert!(e.contains("link or special entry"), "{e}");
         assert!(!outside.join("pwned").exists());
     }
 }
@@ -88,7 +88,7 @@ fn a_pax_record_cannot_hide_the_size_from_the_limit() {
     let root = tmp.path().join("root");
     // 5 GiB claimed only in the PAX record: refused by the limit, before anything is read or written for it
     let e = put(&root, "tasks", V1, &pax_sized(5 << 30)).unwrap_err();
-    assert!(e.0.contains("larger than allowed"), "{}", e.0);
+    assert!(e.contains("larger than allowed"), "{e}");
     assert!(!root.join("packages/tasks/1.0.0").exists());
 }
 
@@ -97,7 +97,7 @@ fn more_entries_than_allowed_are_refused() {
     let tmp = tempfile::tempdir().unwrap();
     let many = vec![("d", tar::EntryType::Directory, "", &b""[..]); 100_001];
     let e = put(&tmp.path().join("root"), "tasks", V1, &raw_tar(&many)).unwrap_err();
-    assert!(e.0.contains("larger than allowed"), "{}", e.0);
+    assert!(e.contains("larger than allowed"), "{e}");
 }
 
 #[test]
@@ -134,4 +134,37 @@ fn archive_made_with_tar_dot_is_accepted() {
     let root = tmp.path().join("root");
     put(&root, "tasks", V1, &bytes).unwrap();
     assert!(root.join("current/tasks/bin/x").exists());
+}
+
+#[test]
+#[cfg(unix)]
+fn the_folder_modes_of_the_archive_are_not_taken_so_a_failed_install_leaves_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("root");
+    let mut raw = Vec::new();
+    let enc = flate2::write::GzEncoder::new(&mut raw, flate2::Compression::fast());
+    let mut b = tar::Builder::new(enc);
+    // a locked folder with a file in it, then an entry that fails the install
+    for (name, kind) in [
+        ("locked/", tar::EntryType::Directory),
+        ("locked/file", tar::EntryType::Regular),
+        ("link", tar::EntryType::Symlink),
+    ] {
+        let mut h = tar::Header::new_gnu();
+        h.set_entry_type(kind);
+        h.set_size(0);
+        h.set_mode(0);
+        if kind == tar::EntryType::Symlink {
+            h.set_link_name("x").unwrap();
+        }
+        h.set_cksum();
+        b.append_data(&mut h, name, std::io::empty()).unwrap();
+    }
+    b.into_inner().unwrap().finish().unwrap();
+    let e = put(&root, "tasks", V1, &raw).unwrap_err();
+    assert!(e.contains("link or special entry"), "{e}");
+    assert_eq!(
+        fs::read_dir(root.join("packages/tasks")).unwrap().count(),
+        0
+    );
 }

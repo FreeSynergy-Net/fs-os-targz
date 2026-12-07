@@ -2,12 +2,16 @@
 
 The OS object of the format `tar.gz`, key `tar-gz`, behind the trait `OsBackend` of `fs-interfaces`.
 
-- `TarGz::install`: takes the bytes and the proof (`Verified`) for exactly these bytes, unpacks them into `packages/<name>/<version>/` and switches `current/<name>`. Links, special entries, paths that leave the folder and archives over the limits are refused.
-- The list of installed files: `record_install`, `verify`, `owner`, `ManifestStore`.
-- By command the object serves only `package.uninstall`. Install and update are not served: a command carries text only.
+Built with `TarGz::new(root, running, stage)`. By command it serves:
 
-Not here: catalog, signature decision, download, commands on the PATH, menu entries, the package lock, the check whether a program runs (handed in as `RunningCheck`).
+- `package.install`, `package.update`: record = package name, arguments `version`, `digest` (SHA-256 of the checked file) and optionally `source`. The bytes and their proof (`Verified`) are taken from the `Stage`, never from the command; they are measured, unpacked into `packages/<name>/<version>/`, listed, and `current/<name>` is switched. Links, special entries, paths that leave the folder and archives over the limits are refused. Withdrawing the staged file cancels and leaves everything as it was.
+- `package.restore`: record = name, argument `version` = the version that was active before; without it the version just installed is taken away.
+- `package.uninstall`: record = name.
 
-Not released and not published. The contract crates are not on `main` yet: `Cargo.toml` points to a local checkout, so a CI run cannot build this branch.
+The list of installed files: `verify`, `owner`, `ManifestStore`, `record_install`. Permission bits of the archive are not taken: a file is `755` when it can be run, `644` otherwise.
+
+Not here: catalog, signature decision, download, who may send a command, commands on the PATH, menu entries, the package lock, the check whether a program runs (handed in as `RunningCheck`).
+
+Not released and not published.
 
 Moved from `fs-packages`. Pattern: Strategy. Licence: MIT OR Apache-2.0. Claude (Anthropic) helped write this code.

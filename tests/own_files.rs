@@ -16,6 +16,13 @@ fn install(tmp: &Path, name: &str, v: Version, content: &str) -> PathBuf {
     root
 }
 
+/// An install of a store that did not write lists yet.
+fn unlisted(tmp: &Path, name: &str, v: Version, content: &str) -> PathBuf {
+    let root = install(tmp, name, v, content);
+    ManifestStore::new(&root).forget(name).unwrap();
+    root
+}
+
 fn none(_: &str) -> String {
     String::new()
 }
@@ -49,7 +56,6 @@ fn a_package_of_the_package_manager_has_no_list() {
 fn verify_sees_a_changed_and_a_missing_file_and_only_ours() {
     let tmp = tempfile::tempdir().unwrap();
     let root = install(tmp.path(), "prog", Version::new(1, 0, 0), "one");
-    record_install(&root, "prog", "1.0.0", "s", "K").unwrap();
     let reports = verify(&root, None, &none).unwrap();
     assert_eq!(reports.len(), 1);
     assert!(reports[0].is_clean() && !reports[0].made_now);
@@ -70,7 +76,7 @@ fn verify_sees_a_changed_and_a_missing_file_and_only_ours() {
 #[test]
 fn an_old_install_without_a_list_gets_one_marked_as_made_afterwards() {
     let tmp = tempfile::tempdir().unwrap();
-    let root = install(tmp.path(), "prog", Version::new(0, 9, 0), "old");
+    let root = unlisted(tmp.path(), "prog", Version::new(0, 9, 0), "old");
     assert_eq!(ManifestStore::new(&root).names().unwrap().len(), 0);
     let src = |_: &str| "https://example.org/cat".to_owned();
     let first = verify(&root, None, &src).unwrap();
@@ -88,7 +94,6 @@ fn an_old_install_without_a_list_gets_one_marked_as_made_afterwards() {
 fn owner_finds_the_package_through_a_link_and_says_how_sure_it_is() {
     let tmp = tempfile::tempdir().unwrap();
     let root = install(tmp.path(), "prog", Version::new(1, 0, 0), "one");
-    record_install(&root, "prog", "1.0.0", "s", "K").unwrap();
     let bin = tmp.path().join("bin");
     fs::create_dir_all(&bin).unwrap();
     std::os::unix::fs::symlink(root.join("current/prog/bin/prog"), bin.join("prog")).unwrap();
@@ -112,7 +117,7 @@ fn owner_finds_the_package_through_a_link_and_says_how_sure_it_is() {
 #[test]
 fn a_list_made_afterwards_is_never_called_original() {
     let tmp = tempfile::tempdir().unwrap();
-    let root = install(tmp.path(), "prog", Version::new(1, 0, 0), "one");
+    let root = unlisted(tmp.path(), "prog", Version::new(1, 0, 0), "one");
     verify(&root, None, &none).unwrap();
     let o = owner(&root, &root.join("current/prog/bin/prog"))
         .unwrap()
@@ -128,7 +133,6 @@ fn list_clean(root: &Path) -> bool {
 fn a_reinstall_over_a_changed_tree_repairs_it_and_never_lists_the_changed_content_as_original() {
     let tmp = tempfile::tempdir().unwrap();
     let root = install(tmp.path(), "prog", Version::new(1, 0, 0), "original");
-    record_install(&root, "prog", "1.0.0", "s", "K").unwrap();
     let file = root.join("packages/prog/1.0.0/bin/prog");
     fs::write(&file, "evil").unwrap();
     fs::write(root.join("packages/prog/1.0.0/bin/stranger"), "x").unwrap();
@@ -149,7 +153,6 @@ fn a_reinstall_over_a_changed_tree_repairs_it_and_never_lists_the_changed_conten
         ["1.0.0"],
         "no temporary or old folder is left"
     );
-    record_install(&root, "prog", "1.0.0", "s", "K").unwrap();
     assert!(
         list_clean(&root),
         "clean now, and only because the tree is the archive's"
@@ -171,7 +174,6 @@ fn names(dir: &Path) -> Vec<String> {
 
 fn listed(tmp: &Path) -> PathBuf {
     let root = install(tmp, "prog", Version::new(1, 0, 0), "original");
-    record_install(&root, "prog", "1.0.0", "s", "K").unwrap();
     assert!(list_clean(&root), "counter-proof: untouched is clean");
     root
 }
@@ -230,4 +232,20 @@ fn a_stranger_in_the_package_folder_is_an_extra_warning_and_not_a_failure() {
     let r = &verify(&root, None, &none).unwrap()[0];
     assert!(r.is_clean(), "every listed file is as it was");
     assert_eq!(r.extra, ["bin/added", "bin/link"]);
+}
+
+#[test]
+fn a_reinstall_over_a_changed_mode_repairs_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = listed(tmp.path());
+    let file = root.join("packages/prog/1.0.0/bin/prog");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o4755)).unwrap();
+    let again = bytes(tmp.path(), "again", "original");
+    put(&root, "prog", Version::new(1, 0, 0), &again).unwrap();
+    assert_eq!(
+        fs::metadata(&file).unwrap().permissions().mode() & 0o7777,
+        0o755
+    );
+    assert!(list_clean(&root));
 }

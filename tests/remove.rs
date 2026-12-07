@@ -4,15 +4,12 @@ mod common;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::task::{Context, Poll, Waker};
+use std::sync::Arc;
 
-use common::{Idle, bytes, put, targz};
-use fs_interfaces::module::{Actor, Caller, Context as Who};
-use fs_interfaces::object::{Command, Host, Keyed, OsBackend, Reply};
-use fs_interfaces::owner::fake::sample;
+use common::{Idle, Shelf, bytes, put, send, targz};
+use fs_interfaces::object::{Host, Keyed, OsBackend};
 use fs_kernel_catalogs::software::Version;
-use fs_os_targz::{ManifestStore, RemoveError, RunningCheck, TarGz, record_install, remove};
-use fs_types::Utc;
+use fs_os_targz::{ManifestStore, RemoveError, RunningCheck, TarGz, remove};
 
 struct Busy;
 impl RunningCheck for Busy {
@@ -55,29 +52,8 @@ fn a_running_program_is_not_removed_and_bad_names_are_refused() {
     assert_eq!(remove(&root, "../x", &Idle), Err(RemoveError::BadName));
 }
 
-#[allow(clippy::result_large_err)] // the refusal of the contract
-fn now<T>(mut reply: Reply<'_, T>) -> Result<T, fs_interfaces::module::Refusal> {
-    match reply.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(r) => r,
-        Poll::Pending => unreachable!("the object answers at once"),
-    }
-}
-
 fn run(backend: &TarGz, key: &str, record: Option<&str>) -> Result<String, String> {
-    let mut command = Command::new("Package", "Delete", key);
-    if let Some(r) = record {
-        command = command.on(r);
-    }
-    let who = Who::from_connection(
-        Caller::Connection {
-            system_id: "1000".into(),
-            system_name: None,
-        },
-        Actor::Person,
-        sample(),
-    );
-    let sent = command.stamped_by_connection(who, Utc::from_millis(0));
-    now(backend.run(&sent))
+    send(backend, key, record, &[])
         .map(|a| a.text)
         .map_err(|r| r.detail)
 }
@@ -86,12 +62,15 @@ fn run(backend: &TarGz, key: &str, record: Option<&str>) -> Result<String, Strin
 fn the_object_uninstalls_by_command_and_forgets_the_list() {
     let tmp = tempfile::tempdir().unwrap();
     let root = installed(tmp.path());
-    record_install(&root, "tasks", "1.0.0", "s", "K").unwrap();
-    let backend = targz(&root);
+    let backend = targz(&root).0;
     assert_eq!(backend.key(), "tar-gz");
     assert!(backend.fits(&Host::new("x86_64-unknown-linux-gnu", Vec::new())));
     assert!(!backend.fits(&Host::new("x86_64-pc-windows-msvc", Vec::new())));
-    let busy = TarGz::new(&root, Box::new(Busy));
+    let busy = TarGz::new(&root, Box::new(Busy), Arc::new(Shelf::default()));
+    assert_eq!(
+        run(&busy, "package.restore", Some("tasks")),
+        Err("running".into())
+    );
     assert_eq!(
         run(&busy, "package.uninstall", Some("tasks")),
         Err("running".into())
@@ -115,12 +94,16 @@ fn the_object_uninstalls_by_command_and_forgets_the_list() {
 }
 
 #[test]
-fn the_object_never_installs_by_command() {
+fn the_object_serves_the_four_package_commands_and_nothing_else() {
     let tmp = tempfile::tempdir().unwrap();
-    let backend = targz(tmp.path());
-    for key in ["package.install", "package.update"] {
-        assert!(!backend.serves(key));
-        assert_eq!(run(&backend, key, Some("tasks")), Err(key.into()));
+    let backend = targz(tmp.path()).0;
+    for verb in ["install", "update", "restore", "uninstall"] {
+        assert!(backend.serves(&format!("package.{verb}")));
     }
+    assert!(!backend.serves("files.list"));
+    assert_eq!(
+        run(&backend, "files.list", Some("tasks")),
+        Err("files.list".into())
+    );
     assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 0);
 }

@@ -5,9 +5,10 @@ use std::path::Path;
 
 mod common;
 
-use common::{bytes, name, proof, put, targz};
+use common::{bytes, digest, proof, put, restore, send, targz};
 use fs_kernel_catalogs::software::Version;
-use fs_os_targz::{CANCELLED, CancelToken};
+use fs_kernel_signing::Staged;
+use fs_os_targz::{Basis, CANCELLED, ManifestStore};
 
 const V1: Version = Version::new(1, 0, 0);
 const V2: Version = Version::new(1, 1, 0);
@@ -25,16 +26,61 @@ fn install_then_update_keeps_old_version_and_switches_current() {
     put(&root, "tasks", V2, &bytes(tmp.path(), "two", "v2")).unwrap();
     assert_eq!(active(&root), "v2");
     assert!(root.join("packages/tasks/1.0.0/bin/prog").exists());
-    targz(&root).restore("tasks", Some(V1)).unwrap();
-    assert_eq!(active(&root), "v1");
-    targz(&root).restore("tasks", None).unwrap();
-    assert!(!root.join("current/tasks").exists());
-    assert!(
-        targz(&root)
-            .restore("tasks", Some(Version::new(9, 0, 0)))
-            .is_err()
+}
+
+#[test]
+fn the_way_back_puts_the_previous_version_and_its_own_list_back() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("root");
+    put(&root, "tasks", V1, &bytes(tmp.path(), "one", "v1")).unwrap();
+    let first = ManifestStore::new(&root).load("tasks").unwrap().unwrap();
+    assert_eq!(
+        (first.basis, first.signer.as_str()),
+        (Basis::Installed, "K")
     );
-    assert!(targz(&root).restore("../x", None).is_err());
+    put(&root, "tasks", V2, &bytes(tmp.path(), "two", "v2")).unwrap();
+    assert_eq!(
+        restore(&root, "tasks", Some(Version::new(9, 0, 0))),
+        Err("previous-version-gone".into())
+    );
+    assert_eq!(active(&root), "v2");
+    restore(&root, "tasks", Some(V1)).unwrap();
+    assert_eq!(active(&root), "v1");
+    assert_eq!(
+        ManifestStore::new(&root).load("tasks").unwrap(),
+        Some(first)
+    );
+}
+
+#[test]
+fn the_way_back_to_nothing_takes_only_the_active_version_away() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("root");
+    put(&root, "tasks", V1, &bytes(tmp.path(), "one", "v1")).unwrap();
+    put(&root, "tasks", V2, &bytes(tmp.path(), "two", "v2")).unwrap();
+    restore(&root, "tasks", None).unwrap();
+    assert!(fs::symlink_metadata(root.join("current/tasks")).is_err());
+    assert!(!root.join("packages/tasks/1.1.0").exists());
+    assert!(root.join("packages/tasks/1.0.0").exists());
+    assert!(ManifestStore::new(&root).load("tasks").unwrap().is_none());
+    restore(&root, "tasks", None).unwrap();
+    assert_eq!(restore(&root, "../x", None), Err("bad-name".into()));
+}
+
+#[test]
+fn a_misspelled_way_back_takes_nothing_away() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("root");
+    put(&root, "tasks", V1, &bytes(tmp.path(), "one", "v1")).unwrap();
+    let (object, _) = targz(&root);
+    for args in [
+        &[("previous", "1.0.0")][..],
+        &[("version", "")][..],
+        &[("version", "1.0.0"), ("version", "1.1.0")][..],
+    ] {
+        assert!(send(&object, "package.restore", Some("tasks"), args).is_err());
+        assert_eq!(active(&root), "v1");
+    }
 }
 
 #[test]
@@ -43,38 +89,67 @@ fn other_bytes_than_the_verified_ones_are_never_unpacked() {
     let root = tmp.path().join("root");
     let checked = bytes(tmp.path(), "one", "good");
     let swapped = bytes(tmp.path(), "two", "evil");
-    let r = targz(&root).install(
-        &name("tasks"),
-        V1,
-        &proof(&checked),
-        &swapped,
-        &CancelToken::new(),
-    );
-    assert!(r.unwrap_err().0.contains("not the ones that were verified"));
+    let (object, shelf) = targz(&root);
+    let key = digest(&checked);
+    let args = [("version", "1.0.0"), ("digest", key.as_str())];
+    let ask = || {
+        send(&object, "package.install", Some("tasks"), &args)
+            .unwrap_err()
+            .detail
+    };
+    // nothing waits there
+    assert_eq!(ask(), "not-staged");
+    // the pair was made wrongly: the proof of one file with the bytes of another
+    shelf.put_as(key.clone(), Staged::new(proof(&checked), swapped.clone()));
+    assert!(ask().contains("not the ones that were verified"));
+    // the stage hands out the proof of another hash than the one asked for
+    shelf.put_as(key.clone(), Staged::new(proof(&swapped), swapped.clone()));
+    assert_eq!(ask(), "wrong-proof");
     assert!(!root.exists(), "nothing at all was written");
 }
 
 #[test]
-fn a_cancel_leaves_no_folder_and_the_link_where_it_was() {
+fn a_command_that_is_not_complete_installs_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("root");
+    let raw = bytes(tmp.path(), "one", "v1");
+    let (object, shelf) = targz(&root);
+    shelf.put(&raw);
+    let key = digest(&raw);
+    let d = ("digest", key.as_str());
+    let v = ("version", "1.0.0");
+    for (record, args, why) in [
+        (None, vec![v, d], "no-record"),
+        (Some("../x"), vec![v, d], "bad-name"),
+        (Some("tasks"), vec![d], "no-version"),
+        (Some("tasks"), vec![("version", "../1"), d], "bad-version"),
+        (Some("tasks"), vec![v], "no-digest"),
+        (Some("tasks"), vec![v, ("digest", "ab")], "bad-digest"),
+        (Some("tasks"), vec![v, d, d], "argument-twice"),
+    ] {
+        let r = send(&object, "package.install", record, &args);
+        assert_eq!(r.unwrap_err().detail, why);
+    }
+    assert!(!root.exists());
+}
+
+#[test]
+fn a_withdrawn_file_installs_nothing_and_leaves_the_link_where_it_was() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("root");
     put(&root, "tasks", V1, &bytes(tmp.path(), "one", "v1")).unwrap();
     let next = bytes(tmp.path(), "two", "v2");
-    for looks in [1, 2] {
-        let r = targz(&root).install(
-            &name("tasks"),
-            V2,
-            &proof(&next),
-            &next,
-            &CancelToken::after_looks(looks),
-        );
-        assert_eq!(r.unwrap_err().0, CANCELLED);
-        assert_eq!(active(&root), "v1");
-        assert_eq!(
-            fs::read_dir(root.join("packages/tasks")).unwrap().count(),
-            1
-        );
-    }
+    let (object, shelf) = targz(&root);
+    shelf.put(&next).withdraw();
+    let key = digest(&next);
+    let args = [("version", "1.1.0"), ("digest", key.as_str())];
+    let r = send(&object, "package.update", Some("tasks"), &args);
+    assert_eq!(r.unwrap_err().detail, CANCELLED);
+    assert_eq!(active(&root), "v1");
+    assert_eq!(
+        fs::read_dir(root.join("packages/tasks")).unwrap().count(),
+        1
+    );
 }
 
 #[test]
