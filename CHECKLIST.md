@@ -17,3 +17,6 @@ Open items for this repo. Done = tick the line in the same commit that does the 
 - [ ] 21.12. Transaction work items 2 to 5 still open · the transaction report lists remaining items outside its round, without describing them
 - [ ] 21.12. Update rollback flow and running-check port still in the old installer · the rollback flow moves to the module later; the process check is handed in from outside and needs a home
 - [ ] 21.12. Workflow for trait changes lacks an adapter step · the trait-delta workflow has no adapter step; card for workflow maintenance
+- [ ] 21.12. Archive read whole before the size limit; long-name and PAX records unbounded · The whole archive was read before any limit was checked (fixed on a stage branch); tar still reads long-name and PAX records into memory without a bound. (started)
+- [ ] 21.12. Move to 0.7.0 of the signing and catalog kernels · The same breaking changes as the package command library.
+- [ ] 21.12. Verifier hands out no bytes; file read fully into memory · The caller reads a verified file of up to 512 MiB into a buffer and the object measures that buffer.
