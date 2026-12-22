@@ -3,10 +3,10 @@
 
 use std::path::PathBuf;
 
-use fs_interfaces::module::Refusal;
 use fs_kernel_catalogs::software::{PackageName, Version};
+use fs_kernel_interfaces::module::Refusal;
 use fs_kernel_signing::Stage;
-use fs_lib_package_command::{Order, Packages, State, Transactions, refusal};
+use fs_lib_package_command::{Order, Packages, State, Transactions, failed, refusal};
 
 use crate::ledger::Ledger;
 use crate::targz::told;
@@ -38,7 +38,7 @@ impl Packages for TarGz {
         self.unpack_and_switch(
             order.name(),
             order.version(),
-            staged.verified().fingerprint(),
+            staged.verified().fingerprint().as_str(),
             staged.bytes(),
             order.source(),
             &|| staged.withdrawn(),
@@ -78,7 +78,7 @@ impl Packages for TarGz {
             RemoveError::BadName => refusal("invalid", 400, "bad-name"),
             RemoveError::NotInstalled => refusal("not-found", 404, "not-installed"),
             RemoveError::Running => refusal("busy", 409, "running"),
-            RemoveError::Io(text) => refusal("failed", 500, &text),
+            RemoveError::Io(text) => failed(&text),
         })?;
         // The files are gone, so the lists of them go too; a list that stays is told, not swallowed.
         Ledger::new(&self.root, name).forget_lists()

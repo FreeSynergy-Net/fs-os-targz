@@ -6,10 +6,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use fs_interfaces::module::Refusal;
 use fs_kernel_catalogs::software::{PackageName, Version};
+use fs_kernel_interfaces::module::Refusal;
 use fs_kernel_signing::Stage;
-use fs_lib_package_command::{Bounds, State, Transactions, refusal};
+use fs_lib_package_command::{Bounds, State, Transactions, failed, refusal};
 
 use crate::RunningCheck;
 use crate::ledger::{Ledger, Replaced};
@@ -43,7 +43,7 @@ pub(crate) fn told(e: &io::Error) -> Refusal {
     if e.kind() == io::ErrorKind::Interrupted {
         refusal("cancelled", 409, CANCELLED)
     } else {
-        refusal("failed", 500, &e.to_string())
+        failed(&e.to_string())
     }
 }
 

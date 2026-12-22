@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex};
 mod common;
 
 use common::{Idle, bytes};
-use fs_interfaces::module::Refusal;
 use fs_kernel_catalogs::software::{PackageName, Version};
+use fs_kernel_interfaces::module::Refusal;
 use fs_kernel_signing::{Digest, Stage};
 use fs_lib_package_command::fake::{
     Collecting, Shelf, Subject, conformance, transaction_conformance,

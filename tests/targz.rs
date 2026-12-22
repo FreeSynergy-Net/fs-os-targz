@@ -7,6 +7,7 @@ mod common;
 
 use common::{bytes, digest, proof, put, restore, send, targz};
 use fs_kernel_catalogs::software::Version;
+use fs_kernel_interfaces::object::Keyed as _;
 use fs_kernel_signing::Staged;
 use fs_os_targz::{Basis, ManifestStore};
 
@@ -38,7 +39,8 @@ fn the_way_back_puts_the_previous_version_and_its_own_list_back() {
     let first = ManifestStore::new(&root).load("tasks").unwrap().unwrap();
     assert_eq!(
         (first.basis, first.signer.as_str()),
-        (Basis::Installed, "TEST")
+        // the signer of the fake stage: the fingerprint of every proof it hands out
+        (Basis::Installed, proof(b"").fingerprint().as_str())
     );
     put(&root, "tasks", V2, &bytes(tmp.path(), "two", "v2")).unwrap();
     assert_eq!(
@@ -69,10 +71,7 @@ fn the_way_back_goes_only_to_what_was_replaced_and_only_once() {
         &[("version", "1.0.0")],
     )
     .unwrap_err();
-    assert_eq!(
-        (no.kind.as_str(), no.detail.as_str()),
-        ("refused", NOT_REPLACED)
-    );
+    assert_eq!((no.kind().key(), no.detail()), ("refused", NOT_REPLACED));
     assert_eq!(active(&root), "v3");
     restore(&root, "tasks", Some(V2)).unwrap();
     assert_eq!(active(&root), "v2");
@@ -150,15 +149,21 @@ fn other_bytes_than_the_verified_ones_are_never_unpacked() {
     let ask = || {
         send(&object, "package.install", Some("tasks"), &args)
             .unwrap_err()
-            .detail
+            .detail()
+            .to_owned()
     };
     // nothing waits there
     assert_eq!(ask(), "not-staged");
-    // the pair was made wrongly: the proof of one file with the bytes of another
-    shelf.put_as(key.clone(), Staged::new(proof(&checked), swapped.clone()));
-    assert!(ask().contains("not the ones that were verified"));
+    // the pair cannot be made wrongly any more: the proof of one file with the bytes of another is refused when the pair is made
+    assert!(
+        Staged::new(proof(&checked), swapped.clone()).is_err(),
+        "a proof with other bytes is no stage"
+    );
     // the stage hands out the proof of another hash than the one asked for
-    shelf.put_as(key.clone(), Staged::new(proof(&swapped), swapped.clone()));
+    shelf.put_as(
+        key.clone(),
+        Staged::new(proof(&swapped), swapped.clone()).expect("a matching pair"),
+    );
     assert_eq!(ask(), "wrong-proof");
     assert!(!root.exists(), "nothing at all was written");
 }
@@ -188,7 +193,7 @@ fn a_command_that_is_not_complete_installs_nothing() {
         ),
     ] {
         let r = send(&object, "package.install", record, &args);
-        assert_eq!(r.unwrap_err().detail, why);
+        assert_eq!(r.unwrap_err().detail(), why);
     }
     assert!(!root.exists());
 }
@@ -204,7 +209,7 @@ fn a_withdrawn_file_installs_nothing_and_leaves_the_link_where_it_was() {
     let key = digest(&next);
     let args = [("version", "1.1.0"), ("digest", key.as_str())];
     let r = send(&object, "package.update", Some("tasks"), &args);
-    assert_eq!(r.unwrap_err().detail, "cancelled");
+    assert_eq!(r.unwrap_err().detail(), "cancelled");
     assert_eq!(active(&root), "v1");
     assert_eq!(
         fs::read_dir(root.join("packages/tasks")).unwrap().count(),

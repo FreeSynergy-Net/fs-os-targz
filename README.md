@@ -1,6 +1,6 @@
 # fs-os-targz
 
-The OS object of the format `tar.gz`, key `tar-gz`, behind the trait `OsBackend` of `fs-interfaces`.
+The OS object of the format `tar.gz`, key `tar-gz`, behind the trait `OsBackend` of `fs-kernel-interfaces`.
 
 Built with `TarGz::new(root, running, stage)`. By command it serves:
 

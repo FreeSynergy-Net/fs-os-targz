@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use common::{Idle, bytes, put, send, targz};
-use fs_interfaces::object::{Host, Keyed, OsBackend};
 use fs_kernel_catalogs::software::Version;
+use fs_kernel_interfaces::object::{Host, Keyed, OsBackend};
 use fs_lib_package_command::fake::Shelf;
 use fs_os_targz::{ManifestStore, RemoveError, RunningCheck, TarGz, remove};
 
@@ -56,7 +56,7 @@ fn a_running_program_is_not_removed_and_bad_names_are_refused() {
 fn run(backend: &TarGz, key: &str, record: Option<&str>) -> Result<String, String> {
     send(backend, key, record, &[])
         .map(|a| a.text)
-        .map_err(|r| r.detail)
+        .map_err(|r| r.detail().to_owned())
 }
 
 #[test]

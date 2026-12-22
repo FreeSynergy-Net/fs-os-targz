@@ -6,9 +6,9 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use fs_interfaces::module::Refusal;
 use fs_kernel_catalogs::software::Version;
-use fs_lib_package_command::refusal;
+use fs_kernel_interfaces::module::Refusal;
+use fs_lib_package_command::failed;
 
 use crate::manifest::{Manifest, ManifestStore, StoreError};
 
@@ -32,11 +32,11 @@ pub(crate) struct Ledger<'a> {
 }
 
 fn told(e: &StoreError) -> Refusal {
-    refusal("failed", 500, &format!("list: {e:?}"))
+    failed(&format!("list: {e:?}"))
 }
 
 fn unkept(e: &io::Error) -> Refusal {
-    refusal("failed", 500, &format!("replaced: {e}"))
+    failed(&format!("replaced: {e}"))
 }
 
 impl<'a> Ledger<'a> {
@@ -112,7 +112,7 @@ impl<'a> Ledger<'a> {
             self.before.save(&old).map_err(|e| told(&e))?;
         }
         crate::record_install(self.root, self.name, version, source, signer)
-            .map_err(|e| refusal("failed", 500, &e))?;
+            .map_err(|e| failed(&e))?;
         Ok(())
     }
 

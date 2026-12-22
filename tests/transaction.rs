@@ -2,12 +2,13 @@
 //! program that runs is not taken away.
 #![cfg(unix)] // symbolic links of Unix: Windows port open
 
+use fs_kernel_interfaces::object::Keyed as _;
 use std::sync::Arc;
 
 mod common;
 
 use common::{bytes, digest, send_over};
-use fs_interfaces::module::Connection;
+use fs_kernel_interfaces::module::Connection;
 use fs_kernel_signing::Stage;
 use fs_lib_package_command::Bounds;
 use fs_lib_package_command::fake::Shelf;
@@ -46,6 +47,6 @@ fn a_program_that_runs_stays_and_the_failed_commit_says_so() {
         assert_eq!(sent.unwrap().text, "noted");
     }
     let told = send_over(Some(&me), &object, "package.commit", Some("t"), &[]).unwrap_err();
-    assert_eq!(told.kind, "failed");
-    assert_eq!(told.detail, "not-put-back: first=1.0.0 second=absent");
+    assert_eq!(told.kind().key(), "failed");
+    assert_eq!(told.detail(), "not-put-back: first=1.0.0 second=absent");
 }

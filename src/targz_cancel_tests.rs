@@ -60,7 +60,7 @@ fn a_withdrawal_at_any_look_leaves_the_system_as_it_was() {
         };
         let done = object.unpack_and_switch(&name, Version::new(2, 0, 0), "K", &raw, "s", &stop);
         let Err(refused) = done else { break };
-        assert_eq!(refused.detail, CANCELLED, "look {stops}");
+        assert_eq!(refused.detail(), CANCELLED, "look {stops}");
         let link = fs::read_link(tmp.path().join("current/tasks")).unwrap();
         assert!(link.ends_with("1.0.0"), "look {stops}");
         let versions = fs::read_dir(tmp.path().join("packages/tasks")).unwrap();

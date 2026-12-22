@@ -4,14 +4,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
-use fs_interfaces::module::{Actor, Applied, Caller, Connection, Context as Who, Refusal};
-use fs_interfaces::object::{Command, OsBackend};
-use fs_interfaces::owner::fake::sample;
 use fs_kernel_catalogs::software::Version;
+use fs_kernel_interfaces::module::{Actor, Applied, Caller, Connection, Context as Who, Refusal};
+use fs_kernel_interfaces::object::{CheckedName as _, Command, CommandKey, KindName, OsBackend};
+use fs_kernel_interfaces::owner::fake::sample;
 use fs_kernel_signing::{Digest, Stage, Verified};
+use fs_kernel_types::Utc;
 use fs_lib_package_command::fake::Shelf;
 use fs_os_targz::{RunningCheck, TarGz};
-use fs_types::Utc;
 
 pub fn digest(bytes: &[u8]) -> Digest {
     Shelf::digest(bytes)
@@ -47,7 +47,11 @@ pub fn send_over(
     record: Option<&str>,
     args: &[(&str, &str)],
 ) -> Result<Applied, Refusal> {
-    let mut command = Command::new("Package", "Update", key);
+    let mut command = Command::new(
+        KindName::parse("Package").expect("a kind name"),
+        "Update",
+        &CommandKey::parse(key).expect("a command key"),
+    );
     if let Some(r) = record {
         command = command.on(r);
     }
@@ -84,7 +88,7 @@ pub fn put(root: &Path, n: &str, v: Version, bytes: &[u8]) -> Result<(), String>
     let args = [("version", v.as_str()), ("digest", d.as_str())];
     send(&object, "package.install", Some(n), &args)
         .map(|_| ())
-        .map_err(|r| r.detail)
+        .map_err(|r| r.detail().to_owned())
 }
 
 /// Sends `package.restore`.
@@ -93,7 +97,7 @@ pub fn restore(root: &Path, n: &str, previous: Option<Version>) -> Result<(), St
     let args: Vec<(&str, &str)> = previous.iter().map(|v| ("version", v.as_str())).collect();
     send(&targz(root).0, "package.restore", Some(n), &args)
         .map(|_| ())
-        .map_err(|r| r.detail)
+        .map_err(|r| r.detail().to_owned())
 }
 
 pub fn archive(dir: &Path, file: &str, content: &str) -> PathBuf {
