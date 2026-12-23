@@ -6,6 +6,7 @@ Version = tag (number scheme 0.N.x: appending = x, a break = N). No tag is set b
 
 ### English
 
+- Changed (breaking, pre-V1 working version, only lightly tested, may change): the declared minimum Rust is 1.95 (`rust-version`), the value the 0.8.6 kernel crates require (it said 1.89 before).
 - Changed (breaking, pre-V1 working version, only lightly tested, may change): moved to the 0.8 contract family (fs-kernel-interfaces, fs-kernel-catalogs, fs-kernel-signing 0.8.6, fs-kernel-types 0.2.5; the retired name fs-interfaces is gone, paths are fs_kernel_interfaces); fs-lib-package-command 0.3.0 and fs-lib-system-program 0.1.0 come from the registry instead of git revs.
 - Changed (behaviour, pre-V1 working version, only lightly tested, may change): a failed run is told with status 502 (the library's failed) instead of 500; the contract drops the detail of every 500, so the cause of a failed apt/dpkg/unpack run was lost before.
 - Several packages in one run (card TX-6): `collecting(bounds)`, argument `transaction`, command `package.commit`; the connection is the one of the sender (`Context::link`). Library 6424330f, contract fs-kernel-interfaces 90f14a5 (v0.5.4).
