@@ -1,3 +1,5 @@
+OBSOLETE: replaced by fs-os-linux. Kept only to copy from, until the tar.gz part lands in fs-os-linux. Never build on it, never fix it.
+
 # fs-os-targz
 
 The OS object of the format `tar.gz`, key `tar-gz`, behind the trait `OsBackend` of `fs-kernel-interfaces`.
